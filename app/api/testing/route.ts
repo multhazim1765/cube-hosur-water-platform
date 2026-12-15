@@ -125,8 +125,8 @@ async function handle(req: Request) {
       const upload = fd.get("file");
       if (upload && typeof upload !== "string" && upload.size > 0) {
         requireThat(
-          upload.size <= 8 * 1024 * 1024 && ["image/jpeg", "image/png", "application/pdf"].includes(upload.type),
-          "Attach a PDF, JPG or PNG up to 8 MB.",
+          upload.size <= 4 * 1024 * 1024 && ["image/jpeg", "image/png", "application/pdf"].includes(upload.type),
+          "Attach a PDF, JPG or PNG up to 4 MB.",
         );
         attachment = {
           key: `${name}/test-${randomUUID()}`,

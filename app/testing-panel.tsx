@@ -1231,7 +1231,7 @@ export default function TestingPanel({
                 </label>
 
                 <label>
-                  Attach Lab Report / Evidence (PDF, JPG, PNG up to 8 MB)
+                  Attach Lab Report / Evidence (PDF, JPG, PNG up to 4 MB)
                   <input
                     type="file"
                     accept=".pdf,.png,.jpg,.jpeg"

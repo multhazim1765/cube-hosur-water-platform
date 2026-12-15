@@ -362,7 +362,7 @@ export default function Portal(){
  const needsLab=spec?spec.lab:stage!==daily
  const member=people.find(u=>u.id===selected)
  const notes=input('note','Notes (optional)','area','',false)
- const file=<label>Attachment · PDF, JPG or PNG up to 8 MB<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required={dialog==='Log test'&&needsLab}/></label>
+ const file=<label>Attachment · PDF, JPG or PNG up to 4 MB<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required={dialog==='Log test'&&needsLab}/></label>
  const desc:Row={Deactivate:'Suspend access for '+name(selected)+'? Their records will be retained.',Reactivate:'Restore access for '+name(selected)+'?','Delete member':'Permanently remove '+name(selected)+' from the team? Members with existing project records cannot be deleted and should be deactivated instead.'}
  const contents=()=>{
  switch(dialog){

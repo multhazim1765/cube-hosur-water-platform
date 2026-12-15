@@ -44,12 +44,9 @@ provider's compatibility before choosing a MySQL-compatible alternative. A local
 MySQL database cannot serve the live app reliably without exposing the computer.
 
 Vercel's default function request/response limit is 4.5 MB. Selfies are limited to
-2 MB and fit, but the existing 8 MB document/report upload feature needs direct
-object-storage uploads or a suitable deployment option before large files can be
-used. Its current large-request beta requires a Performance-memory plan, and large
-downloads need streaming. A container host with MySQL is an alternative that keeps
-the existing file-upload path. Do not describe the full 8 MB workflow as ready on
-the default Vercel limits.
+2 MB and documents/reports to 4 MB, leaving room for multipart form metadata.
+Files are served individually. Larger attachments require direct object-storage
+uploads and downloads or a suitable deployment option.
 
 After the app works on its Vercel URL, add `cube.multo.dev` to the new project's
 Domains settings. In Name.com, create exactly the DNS record Vercel provides.
@@ -92,7 +89,7 @@ Provider references:
 
 The root Dockerfile builds a standalone Next.js runtime without local environment
 files, databases, certificates or mobile build output. A container service can run
-the existing 8 MB upload and download path without Vercel's function body limits.
+the same upload and download paths without Vercel's function body limits.
 The Docker image contains only the web runtime; schema setup and manager bootstrap
 must be run separately against the hosted database before serving real users.
 
