@@ -1,0 +1,5 @@
+body{padding-bottom:env(safe-area-inset-bottom);overscroll-behavior-y:none}
+.auth{padding-top:calc(24px + env(safe-area-inset-top))}
+.shell header{padding-top:env(safe-area-inset-top);height:calc(72px + env(safe-area-inset-top))}
+.mobile-server-link{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);color:#c9ddff;background:#10234a;padding:8px 14px;border-radius:8px;font-size:.85rem}
+.native-selfie-placeholder{padding:35px 15px;text-align:center;border-radius:10px;background:#e8f0ff;color:#234d87}

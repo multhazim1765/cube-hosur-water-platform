@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CUBE Hosur Water</string>
+    <string name="title_activity_main">CUBE Hosur Water</string>
+    <string name="package_name">org.cube.hosurwater</string>
+    <string name="custom_url_scheme">org.cube.hosurwater</string>
+</resources>
