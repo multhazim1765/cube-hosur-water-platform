@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22.13.0"
+    "node": "24.x"
   },
   "scripts": {
     "mobile:build": "node scripts/prepare-mobile-assets.mjs && vite build --config mobile/vite.config.ts",
@@ -27,7 +27,8 @@
     "auth:bootstrap": "node --env-file-if-exists=.env.local scripts/bootstrap-manager.mjs",
     "dev:https": "next dev --experimental-https --hostname 0.0.0.0",
     "test:integration": "node --env-file-if-exists=.env.local tests/integration.mjs",
-    "serve:https": "node scripts/https-proxy.mjs"
+    "serve:https": "node scripts/https-proxy.mjs",
+    "email:verify": "node --env-file-if-exists=.env.local scripts/verify-mail.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

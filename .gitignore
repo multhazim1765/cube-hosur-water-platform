@@ -43,6 +43,7 @@ yarn-error.log*
 # Checkout-local tool state
 /.wrangler/
 /.sites-runtime/
+/.vercel/
 
 # Workspace scaffolding and publication archives
 /.agents/
@@ -70,3 +71,6 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+.vercel
+.env*

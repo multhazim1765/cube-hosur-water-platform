@@ -68,6 +68,10 @@ mysqldump --single-transaction --hex-blob -h 127.0.0.1 -P 3307 -u <admin> -p cub
 
 ### Email settings
 
+For GitHub/Vercel hosting and the Resend DNS setup, see [docs/HOSTING.md](docs/HOSTING.md).
+After adding SMTP settings to `.env.local`, `npm run email:verify` checks the
+connection and credentials without sending a message.
+
 Invitations and password resets need SMTP in the server environment:
 
 | Variable | Purpose |

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: process.env.CUBE_STANDALONE === "1" ? "standalone" : undefined,
   async headers() {
     return [{
       source: "/:path*",

@@ -1,0 +1,27 @@
+.git
+.env*
+.certs
+.mysql
+.next
+.vinext
+.wrangler
+.sites-runtime
+.openai
+.agents
+.codex
+.vercel
+node_modules
+outputs
+work
+dist
+mobile
+public/phone-setup
+public/mediapipe
+Reg TATA Pilot Plant Dashboard.pdf
+*.tsbuildinfo
+*.pem
+*.key
+*.pfx
+*.p12
+*.apk
+*.aab

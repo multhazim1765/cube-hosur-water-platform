@@ -31,3 +31,9 @@ export async function sendMail(to: string, subject: string, text: string) {
   if (!mailConfigured()) throw new Error("Email is not configured.");
   await transporter().sendMail({ from: process.env.MAIL_FROM, to, subject, text });
 }
+
+/** Checks the SMTP connection and credentials without sending any email. */
+export async function verifyMail() {
+  if (!mailConfigured()) throw new Error("Email is not configured.");
+  await transporter().verify();
+}
