@@ -24,6 +24,7 @@
     "db:import-d1": "node --env-file-if-exists=.env.local scripts/import-d1.mjs",
     "setup": "npm run db:setup && npm run db:migrate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate-mysql.mjs",
+    "db:verify:hosted": "node --env-file-if-exists=.env.hosted.local scripts/verify-hosted-database.mjs",
     "auth:bootstrap": "node --env-file-if-exists=.env.local scripts/bootstrap-manager.mjs",
     "dev:https": "next dev --experimental-https --hostname 0.0.0.0",
     "test:integration": "node --env-file-if-exists=.env.local tests/integration.mjs",

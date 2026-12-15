@@ -104,3 +104,25 @@ the local development database. Let the host set `PORT`, generate a service URL,
 then add `cube.multo.dev` and apply the exact DNS record provided by that host.
 The runtime runs as an unprivileged user. Back up the database and configure
 retention before storing operational attendance photos.
+
+## Selected free testing database: TiDB Cloud Starter
+
+Create a Starter instance at https://tidbcloud.com in **MySQL Compatible** mode.
+Keep the spending limit at **0** so the instance remains within the free plan.
+Choose a region available in your account and keep the application near the
+database when selecting its deployment region.
+
+Open **Connect → General** and save the host, port, database, username and password
+in the ignored `.env.hosted.local` file on your own computer. The port is commonly
+4000 and the initial database is commonly `test`; use the values displayed by your
+instance. Keep `MYSQL_TLS=1`, `CUBE_DEPLOYMENT=shared` and the generated auth secret.
+Never paste the database password into an issue, commit, chat or screenshot.
+
+Run `npm run db:verify:hosted` to verify the connection without changing records.
+The tool requires a remote host and TLS and refuses the local database. After it
+succeeds, run schema setup and migration against the hosted settings, validate the
+MySQL-compatible behavior, and bootstrap the first manager before deploying. The
+existing integration suite remains a MySQL test; successful local checks alone
+do not prove compatibility with the hosted TiDB instance.
+
+Reference: https://docs.pingcap.com/tidbcloud/create-tidb-cluster-serverless/
