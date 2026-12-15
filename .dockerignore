@@ -15,6 +15,7 @@ outputs
 work
 dist
 mobile
+vite.config.ts
 public/phone-setup
 public/mediapipe
 Reg TATA Pilot Plant Dashboard.pdf
