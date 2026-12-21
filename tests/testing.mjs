@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildTestingCsv,
   buildTestingPayload,
+  computeFilteredSummary,
   computeScheduleStatus,
   defaultOptionalTestsMap,
   defaultUnitsMap,
@@ -203,7 +204,7 @@ test("scheduled item counted once after return/resubmit and client view hides un
   assert.equal(clientView.samples[0].panels.length, 1);
   assert.equal(clientView.samples[0].panels[0].panelKey, "physical");
   assert.equal(clientView.samples[0].panels[0].reviewNotes, undefined);
-  assert.equal(clientView.samples[0].panels[0].history[0].notes, undefined);
+  assert.equal(clientView.samples[0].panels[0].history.length, 0);
 
   const csv = buildTestingCsv(clientView, (id) => id, true);
   assert.ok(csv.includes("HSR-001"));
@@ -212,4 +213,95 @@ test("scheduled item counted once after return/resubmit and client view hides un
 
   const hiddenClient = filterTestingForRole(payload, "Client", "client-1", false);
   assert.equal(hiddenClient.samples.length, 0);
+});
+
+test("BUG-001 regression: client allowlist strips sample.notes, summaryNote, transportDeviations, and non-Reviewed history", () => {
+  const plan = makePlan();
+  const items = generateScheduleItems(plan);
+  const slot = items.find((x) => x.panelKey === "physical" && x.projectMonth === 1 && x.slotIndex === 1);
+  const sample = {
+    id: "smp-priv",
+    planVersion: 1,
+    sampleCode: "QA-PRIV-001",
+    collectedDate: slot.scheduledDate,
+    collectedTime: "09:00",
+    samplingPoint: "Outlet",
+    waterStream: "Treated grey water",
+    collectorId: "tech-1",
+    isUnscheduled: false,
+    notes: "CONFIDENTIAL TECH NOTE",
+    createdBy: "tech-1",
+    createdAt: "2026-01-01T03:30:00Z",
+    panels: [
+      {
+        id: "pr-rev",
+        sampleId: "smp-priv",
+        scheduleItemId: slot.id,
+        planVersion: 1,
+        panelKey: "physical",
+        status: "Reviewed",
+        revision: 2,
+        isLabPanel: false,
+        labName: "Site",
+        reportRef: "",
+        transportConditions: "Cold box",
+        transportDeviations: "INTERNAL DEVIATION",
+        linkedSampleIds: [],
+        summaryNote: "INTERNAL SUMMARY",
+        reviewNotes: "INTERNAL REVIEW",
+        createdBy: "tech-1",
+        createdAt: "2026-01-01T03:30:00Z",
+        updatedAt: "2026-01-01T05:00:00Z",
+        readings: [],
+        evidence: [],
+        history: [
+          { id: "h1", panelResultId: "pr-rev", revision: 1, action: "Returned", actorId: "owner", actorAt: "2026-01-01T04:00:00Z", notes: "PRIVATE RETURN REASON", snapshot: { secret: true } },
+          { id: "h2", panelResultId: "pr-rev", revision: 2, action: "Reviewed", actorId: "owner", actorAt: "2026-01-01T05:00:00Z", notes: "PRIVATE APPROVAL NOTE", snapshot: { secret: true } },
+        ],
+      },
+    ],
+  };
+  const payload = buildTestingPayload(plan, [plan], items, [sample], "2026-01-01");
+  const clientView = filterTestingForRole(payload, "Client", "client-1", true);
+  assert.equal(clientView.samples[0].notes, "");
+  assert.equal(clientView.samples[0].panels[0].summaryNote, "");
+  assert.equal(clientView.samples[0].panels[0].transportDeviations, "");
+  assert.equal(clientView.samples[0].panels[0].reviewNotes, undefined);
+  assert.equal(clientView.samples[0].panels[0].history.length, 1);
+  assert.equal(clientView.samples[0].panels[0].history[0].action, "Reviewed");
+  assert.equal(clientView.samples[0].panels[0].history[0].notes, undefined);
+  const hiddenView = filterTestingForRole(payload, "Client", "client-1", false);
+  assert.equal(hiddenView.summary.totals.planned, 0);
+});
+
+test("BUG-002/003/004 regression: rejects negative turbidity/TSS, alphabetic pH, NaN/Infinity, and pH out of 0-14", () => {
+  const phys = PANEL_MAP.get("physical");
+  const ph = phys.parameters.find((p) => p.id === "ph");
+  const turb = phys.parameters.find((p) => p.id === "turbidity");
+  const tss = phys.parameters.find((p) => p.id === "tss");
+
+  assert.throws(() => parseParameterReading(turb, { valueState: "reported", reportedValue: "-2.5" }, 0));
+  assert.throws(() => parseParameterReading(tss, { valueState: "reported", reportedValue: "-8" }, 0));
+  assert.throws(() => parseParameterReading(ph, { valueState: "reported", reportedValue: "abc" }, 0));
+  assert.throws(() => parseParameterReading(ph, { valueState: "reported", reportedValue: "72" }, 0));
+  assert.throws(() => parseParameterReading(ph, { valueState: "reported", reportedValue: "-1" }, 0));
+  assert.throws(() => parseParameterReading(ph, { valueState: "reported", reportedValue: "NaN" }, 0));
+  assert.throws(() => parseParameterReading(ph, { valueState: "reported", reportedValue: "Infinity" }, 0));
+  assert.equal(parseParameterReading(turb, { valueState: "reported", reportedValue: "0" }, 0).numericValue, 0);
+  assert.equal(parseParameterReading(tss, { valueState: "reported", reportedValue: "0" }, 0).numericValue, 0);
+  assert.equal(parseParameterReading(ph, { valueState: "reported", reportedValue: "4.5" }, 0).numericValue, 4.5);
+  assert.equal(parseParameterReading(ph, { valueState: "reported", reportedValue: "14" }, 0).numericValue, 14);
+});
+
+test("BUG-007 regression: dynamic dashboard filter summary isolates Month 2 + OECD 471 and excludes disabled panels", () => {
+  const planOn = makePlan({ oecd_487: false, oecd_473: false, oecd_471: true });
+  const itemsOn = generateScheduleItems(planOn);
+  const payloadOn = buildTestingPayload(planOn, [planOn], itemsOn, [], "2026-12-31");
+  const m2Oecd471 = computeFilteredSummary(payloadOn.schedule, "2", "oecd_471");
+  assert.equal(m2Oecd471.planned, 1);
+  assert.equal(m2Oecd471.overdue, 1);
+
+  const m2Oecd487Disabled = computeFilteredSummary(payloadOn.schedule, "2", "oecd_487");
+  assert.equal(m2Oecd487Disabled.planned, 0);
+  assert.equal(m2Oecd487Disabled.overdue, 0);
 });

@@ -572,6 +572,15 @@ export function parseParameterReading(
 
   const text = (raw.reportedValue ?? "").trim().slice(0, 255);
   requireThat(text.length > 0, `Enter a value for ${def.label} or mark it Missing / Not tested.`);
+  requireThat(!/^(nan|infinity|-infinity|\+infinity)$/i.test(text), `Enter a valid value for ${def.label}.`);
+
+  const NON_NEGATIVE_PARAMS = new Set([
+    "ph", "turbidity", "tss", "bod", "cod", "tds", "oil_grease",
+    "chloride", "sulphate", "nitrates", "total_alkalinity", "fluoride",
+    "phenolic_compounds", "total_ammonia", "total_coliforms",
+    "lead", "arsenic", "chromium", "mercury", "cadmium",
+    "alpha_emitters", "beta_emitters",
+  ]);
 
   let qualifier = (raw.qualifier || "").trim().slice(0, 32);
   let numericValue: number | null = null;
@@ -579,17 +588,38 @@ export function parseParameterReading(
 
   const qualMatch = text.match(/^(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?)$/);
   if (qualMatch) {
+    const parsedNum = Number(qualMatch[2]);
+    requireThat(Number.isFinite(parsedNum), `Enter a valid numeric value for ${def.label}.`);
+    if (NON_NEGATIVE_PARAMS.has(def.id)) {
+      requireThat(parsedNum >= 0, `${def.label} cannot be negative.`);
+    }
+    if (def.id === "ph") {
+      requireThat(parsedNum >= 0 && parsedNum <= 14, "pH must be between 0 and 14.");
+    }
     qualifier = qualifier || qualMatch[1];
-    numericValue = Number(qualMatch[2]);
+    numericValue = parsedNum;
     valueType = "qualified";
   } else if (/^-?\d+(?:\.\d+)?$/.test(text)) {
-    numericValue = Number(text);
+    const parsedNum = Number(text);
+    requireThat(Number.isFinite(parsedNum), `Enter a valid numeric value for ${def.label}.`);
+    if (NON_NEGATIVE_PARAMS.has(def.id)) {
+      requireThat(parsedNum >= 0, `${def.label} cannot be negative.`);
+    }
+    if (def.id === "ph") {
+      requireThat(parsedNum >= 0 && parsedNum <= 14, "pH must be between 0 and 14.");
+    }
+    numericValue = parsedNum;
     if (!qualifier) valueType = "numeric";
-  } else if (/^(not detected|nd|absent|below detection|bdl)$/i.test(text)) {
+  } else if (/^(not detected|nd|absent|present|below detection|bdl)$/i.test(text)) {
+    if (def.id === "ph") {
+      throw new TestingInputError("Enter a numeric pH reading between 0 and 14.");
+    }
     qualifier = qualifier || text;
     valueType = "qualitative";
+  } else if (def.valueType === "numeric") {
+    throw new TestingInputError(`Enter a valid numeric value for ${def.label} (or mark Missing / Not tested).`);
   } else {
-    valueType = def.valueType === "numeric" ? "descriptive" : def.valueType;
+    valueType = def.valueType;
   }
 
   return {
@@ -697,9 +727,32 @@ export function buildTestingPayload(
   return { activePlan, plans, schedule: enrichedSchedule, samples, summary: { byMonth, byPanel, totals }, today, panels: TATA_PANELS };
 }
 
+export function computeFilteredSummary(
+  schedule: ScheduleItem[],
+  monthFilter: string,
+  panelFilter: string,
+  statusFilter = "",
+) {
+  const items = schedule.filter((item) => {
+    if (!item.enabled) return false;
+    if (monthFilter && String(item.projectMonth) !== monthFilter) return false;
+    if (panelFilter && item.panelKey !== panelFilter) return false;
+    if (statusFilter && (item.status || "").toLowerCase() !== statusFilter.toLowerCase()) return false;
+    return true;
+  });
+  return {
+    planned: items.length,
+    collected: items.filter((x) => ["collected", "submitted", "returned", "reviewed"].includes(x.status || "")).length,
+    submitted: items.filter((x) => x.status === "submitted").length,
+    reviewed: items.filter((x) => x.status === "reviewed").length,
+    overdue: items.filter((x) => x.status === "overdue").length,
+  };
+}
+
 /**
  * Enforces role-based visibility on the testing payload.
- * Client role only sees Reviewed panels, with internal review notes stripped.
+ * Client role uses an explicit allowlist: only Reviewed panels, with sample.notes,
+ * internal reviewNotes, and non-Reviewed history notes strictly excluded.
  */
 export function filterTestingForRole(
   payload: TestingPayload,
@@ -710,18 +763,78 @@ export function filterTestingForRole(
   if (role === "Project manager") return payload;
   if (role === "Client") {
     if (!clientAllowed) {
-      return { ...payload, schedule: [], samples: [] };
+      return {
+        ...payload,
+        schedule: [],
+        samples: [],
+        summary: {
+          byMonth: payload.summary.byMonth.map((m) => ({ ...m, planned: 0, collected: 0, submitted: 0, reviewed: 0, overdue: 0 })),
+          byPanel: payload.summary.byPanel.map((p) => ({ ...p, planned: 0, collected: 0, submitted: 0, reviewed: 0, overdue: 0 })),
+          totals: { planned: 0, collected: 0, submitted: 0, reviewed: 0, overdue: 0 },
+        },
+      };
     }
     const reviewedSamples: WaterSample[] = [];
     for (const s of payload.samples) {
-      const reviewedPanels = s.panels
+      const reviewedPanels: PanelResult[] = s.panels
         .filter((p) => p.status === "Reviewed")
         .map((p) => ({
-          ...p,
+          id: p.id,
+          sampleId: p.sampleId,
+          scheduleItemId: p.scheduleItemId,
+          planVersion: p.planVersion,
+          panelKey: p.panelKey,
+          status: p.status,
+          revision: p.revision,
+          isLabPanel: p.isLabPanel,
+          labName: p.labName,
+          reportRef: p.reportRef,
+          dispatchedAt: p.dispatchedAt,
+          receivedAt: p.receivedAt,
+          transportConditions: p.transportConditions,
+          transportDeviations: "",
+          linkedSampleIds: p.linkedSampleIds,
+          summaryNote: "",
+          submittedBy: p.submittedBy,
+          submittedAt: p.submittedAt,
+          reviewedBy: p.reviewedBy,
+          reviewedAt: p.reviewedAt,
           reviewNotes: undefined,
-          history: p.history.map((h) => ({ ...h, notes: undefined })),
+          createdBy: p.createdBy,
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+          readings: p.readings,
+          evidence: p.evidence,
+          history: p.history
+            .filter((h) => h.action === "Reviewed")
+            .map((h) => ({
+              id: h.id,
+              panelResultId: h.panelResultId,
+              revision: h.revision,
+              action: h.action,
+              actorId: h.actorId,
+              actorAt: h.actorAt,
+              notes: undefined,
+              snapshot: {},
+            })),
         }));
-      if (reviewedPanels.length) reviewedSamples.push({ ...s, panels: reviewedPanels });
+      if (reviewedPanels.length) {
+        reviewedSamples.push({
+          id: s.id,
+          planVersion: s.planVersion,
+          sampleCode: s.sampleCode,
+          collectedDate: s.collectedDate,
+          collectedTime: s.collectedTime,
+          samplingPoint: s.samplingPoint,
+          waterStream: s.waterStream,
+          collectorId: s.collectorId,
+          isUnscheduled: s.isUnscheduled,
+          notes: "",
+          createdBy: s.createdBy,
+          createdAt: s.createdAt,
+          panels: reviewedPanels,
+        });
+      }
     }
     return { ...payload, samples: reviewedSamples };
   }

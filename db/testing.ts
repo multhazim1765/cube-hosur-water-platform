@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { dateKey, offset, ProjectInputError, requireThat } from "../app/model";
 import {
@@ -365,6 +365,7 @@ export async function activateTestingPlan(
   projectName: string,
   actorId: string,
   input: {
+    clientRequestId?: string;
     pilotStart: string;
     coreMappingConfirmed: boolean;
     optionalTests: Record<string, boolean>;
@@ -374,20 +375,57 @@ export async function activateTestingPlan(
   requireThat(input.coreMappingConfirmed, "Confirm the Core Parameters -> Physical panel mapping before activating the plan.");
   requireThat(/^\d{4}-\d\d-\d\d$/.test(input.pilotStart) && offset(input.pilotStart, 0) === input.pilotStart, "Invalid pilot start date.");
 
+  const units = { ...defaultUnitsMap(), ...input.units };
+  const optionalTests = { ...defaultOptionalTestsMap(), ...input.optionalTests };
+  const reqId = input.clientRequestId?.trim() || undefined;
+  const reqHash = createHash("sha256")
+    .update(JSON.stringify({ pilotStart: input.pilotStart, coreMappingConfirmed: true, optionalTests, units }))
+    .digest("hex");
+
   const now = new Date();
   const conn = await pool().getConnection();
   try {
     await conn.beginTransaction();
+
+    if (reqId) {
+      const [dup] = await conn.execute<RowDataPacket[]>(
+        "SELECT * FROM testing_plans WHERE project_name = ? AND client_request_id = ?",
+        [projectName, reqId],
+      );
+      if (dup[0]) {
+        const existing = dup[0];
+        requireThat(
+          !existing.request_hash || existing.request_hash === reqHash,
+          "This activation request ID was already used with different plan settings.",
+        );
+        await conn.rollback();
+        return {
+          id: existing.id as string,
+          projectName,
+          version: Number(existing.version),
+          status: existing.status,
+          pilotStart: toDateStr(existing.pilot_start),
+          coreMappingConfirmed: !!existing.core_mapping_confirmed,
+          coreMappingLabel: existing.core_mapping_label || "Core Parameters",
+          optionalTests: parseJson<Record<string, boolean>>(existing.optional_tests_json, defaultOptionalTestsMap()),
+          units: parseJson<Record<string, string>>(existing.units_json, defaultUnitsMap()),
+          createdBy: existing.created_by as string,
+          confirmedBy: existing.confirmed_by || undefined,
+          confirmedAt: toIsoStr(existing.confirmed_at),
+          createdAt: toIsoStr(existing.created_at) || "",
+          duplicate: true,
+        };
+      }
+    }
+
     const [verRows] = await conn.execute<(RowDataPacket & { maxVer: number | null })[]>(
-      "SELECT MAX(version) AS maxVer FROM testing_plans WHERE project_name = ?",
+      "SELECT MAX(version) AS maxVer FROM testing_plans WHERE project_name = ? FOR UPDATE",
       [projectName],
     );
     const nextVersion = (Number(verRows[0]?.maxVer) || 0) + 1;
     await conn.execute("UPDATE testing_plans SET status = 'superseded' WHERE project_name = ? AND status = 'active'", [projectName]);
 
     const planId = `plan-${randomUUID().slice(0, 8)}`;
-    const units = { ...defaultUnitsMap(), ...input.units };
-    const optionalTests = { ...defaultOptionalTestsMap(), ...input.optionalTests };
     const plan: TestingPlan = {
       id: planId,
       projectName,
@@ -406,9 +444,9 @@ export async function activateTestingPlan(
 
     await conn.execute(
       `INSERT INTO testing_plans
-       (id, project_name, version, status, pilot_start, core_mapping_confirmed, core_mapping_label, optional_tests_json, units_json, created_by, confirmed_by, confirmed_at, created_at)
-       VALUES (?, ?, ?, 'active', ?, 1, 'Core Parameters', ?, ?, ?, ?, ?, ?)`,
-      [planId, projectName, nextVersion, input.pilotStart, JSON.stringify(optionalTests), JSON.stringify(units), actorId, actorId, now, now],
+       (id, project_name, version, status, pilot_start, core_mapping_confirmed, core_mapping_label, optional_tests_json, units_json, created_by, confirmed_by, confirmed_at, created_at, client_request_id, request_hash)
+       VALUES (?, ?, ?, 'active', ?, 1, 'Core Parameters', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [planId, projectName, nextVersion, input.pilotStart, JSON.stringify(optionalTests), JSON.stringify(units), actorId, actorId, now, now, reqId ?? null, reqHash],
     );
 
     const schedule = generateScheduleItems(plan);
@@ -593,7 +631,7 @@ export async function createSampleWithPanels(
           `INSERT INTO testing_parameter_readings
            (id, project_name, panel_result_id, revision, parameter_id, parameter_label, value_state, value_type, reported_value, numeric_value, unit, qualifier, method, detection_limit, sort_order)
            VALUES (?, ?, ?, 1, ?, ?, 'missing', ?, NULL, NULL, ?, '', '', '', ?)`,
-          [randomUUID(), panelResultId, param.id, param.label, param.valueType, planUnits[param.id] ?? param.defaultUnit, i],
+          [randomUUID(), projectName, panelResultId, param.id, param.label, param.valueType, planUnits[param.id] ?? param.defaultUnit, i],
         );
       }
 
