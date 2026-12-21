@@ -234,7 +234,8 @@ export function change(p:Project,me:Person,f:Row,file:Row={},now=Date.now()){
   requireThat(d<=today,'Report date is in the future.')
   requireThat(!p.records.some(x=>x.kind==='Report'&&x.by===me.id&&x.date===d&&x.status!=='Returned'),'Your report for this date is already on file.')
   const wl=f.waterLevel?.trim();if(wl){const n=Number(wl);requireThat(isFinite(n)&&n>=0&&n<1e8,'Enter a valid non-negative water level (L).')}
-  add('Report','Submitted',{date:d,input:num('input'),treated:num('treated'),black:num('black'),...(wl?{waterLevel:String(Number(wl))}:{}),work:need('work'),note});break}
+  const blk=f.black?.trim();const blackVal=blk?num('black'):'0'
+  add('Report','Submitted',{date:d,input:num('input'),treated:num('treated'),black:blackVal,...(wl?{waterLevel:String(Number(wl))}:{}),work:need('work'),note});break}
  case 'Log test':{
   const d=date('date'),stage=need('stage'),sample=need('sample')
   guard(testStages.includes(stage))
