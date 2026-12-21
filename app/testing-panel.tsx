@@ -18,12 +18,15 @@ import {
 } from "lucide-react";
 import { short, stamp, type Person, type Row } from "./model";
 import {clientFetch,isNativeApp} from '../lib/client-runtime';
+import { DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_MAX_UPLOAD_MB } from "../lib/upload-config";
 import {PrivateDownload} from './private-media';
 import {
+  computeFilteredSummary,
   defaultOptionalTestsMap,
   defaultUnitsMap,
   OPTIONAL_PANEL_KEYS,
   PANEL_MAP,
+  parseParameterReading,
   TATA_PANELS,
   WATER_STREAMS,
   type PanelKey,
@@ -151,6 +154,8 @@ export default function TestingPanel({
   // Review modal state
   const [reviewDecision, setReviewDecision] = useState<"Reviewed" | "Returned">("Reviewed");
   const [reviewNotes, setReviewNotes] = useState("");
+  const [readingErrors, setReadingErrors] = useState<Record<string, string>>({});
+  const planRequestIdRef = useRef<string>("");
 
   // Schedule item confirmation state
   const [editSchedDate, setEditSchedDate] = useState("");
@@ -202,6 +207,7 @@ export default function TestingPanel({
 
   function openPlanModal() {
     const ap = testing?.activePlan;
+    planRequestIdRef.current = uuid();
     setPilotStart(ap?.pilotStart || projectStart || today);
     setCoreConfirmed(!!ap?.coreMappingConfirmed);
     setOptTests(ap?.optionalTests || defaultOptionalTestsMap());
@@ -245,7 +251,7 @@ export default function TestingPanel({
         const existing = p.readings.find((r) => r.parameterId === param.id);
         return {
           parameterId: param.id,
-          valueState: existing?.valueState || "reported",
+          valueState: existing?.reportedValue !== null && existing?.reportedValue !== undefined ? existing.valueState : existing?.valueState === "not_tested" ? "not_tested" : "reported",
           reportedValue: existing?.reportedValue ?? "",
           unit: existing?.unit ?? planUnitsMap[param.id] ?? param.defaultUnit,
           method: existing?.method || "",
@@ -259,8 +265,32 @@ export default function TestingPanel({
 
   async function submitPanel(submitNow: boolean) {
     if (!activePanel) return;
-    setBusy(true);
     setErr("");
+    setReadingErrors({});
+    if (file && file.size > DEFAULT_MAX_UPLOAD_BYTES) {
+      setErr(`Attachment exceeds ${DEFAULT_MAX_UPLOAD_MB} MB limit. Compress or split the file before uploading.`);
+      return;
+    }
+    const def = PANEL_MAP.get(activePanel.panelKey);
+    if (submitNow && def) {
+      const fieldErrs: Record<string, string> = {};
+      def.parameters.forEach((param, idx) => {
+        const raw = readings.find((r) => r.parameterId === param.id);
+        if (raw) {
+          try {
+            parseParameterReading(param, raw, idx, raw.unit);
+          } catch (e) {
+            fieldErrs[param.id] = e instanceof Error ? e.message : "Invalid value.";
+          }
+        }
+      });
+      if (Object.keys(fieldErrs).length) {
+        setReadingErrors(fieldErrs);
+        setErr("Fix the highlighted parameter readings before submitting.");
+        return;
+      }
+    }
+    setBusy(true);
     try {
       const payload = {
         op: "Save panel",
@@ -348,6 +378,7 @@ export default function TestingPanel({
   const dueOrOverdue = schedule.filter(
     (item) => item.enabled && (item.status === "overdue" || item.status === "due" || item.status === "returned"),
   );
+  const filteredCards = computeFilteredSummary(schedule, monthFilter, panelFilter, "");
 
   return (
     <div className="stack">
@@ -388,12 +419,12 @@ export default function TestingPanel({
           <div className="metrics">
             <button className="card metric" onClick={() => setSubTab("schedule")}>
               <span className="row">
-                Planned (6 mo)
+                Planned {monthFilter ? `(M${monthFilter})` : "(6 mo)"}
                 <span className="box blue">
                   <CalendarDays size={18} />
                 </span>
               </span>
-              <b>{summary.totals.planned}</b>
+              <b>{filteredCards.planned}</b>
               <small>Plan v{activePlan.version} · Start {short(activePlan.pilotStart, true)}</small>
             </button>
             <button className="card metric" onClick={() => { setSubTab("samples"); setStatusFilter(""); }}>
@@ -403,7 +434,7 @@ export default function TestingPanel({
                   <Beaker size={18} />
                 </span>
               </span>
-              <b>{summary.totals.collected}</b>
+              <b>{filteredCards.collected}</b>
               <small>Scheduled slots with samples</small>
             </button>
             <button className="card metric" onClick={() => { setSubTab("samples"); setStatusFilter("Submitted"); }}>
@@ -413,7 +444,7 @@ export default function TestingPanel({
                   <FlaskConical size={18} />
                 </span>
               </span>
-              <b>{summary.totals.submitted}</b>
+              <b>{filteredCards.submitted}</b>
               <small>Awaiting manager review</small>
             </button>
             <button className="card metric" onClick={() => { setSubTab("samples"); setStatusFilter("Reviewed"); }}>
@@ -423,7 +454,7 @@ export default function TestingPanel({
                   <Check size={18} />
                 </span>
               </span>
-              <b>{summary.totals.reviewed}</b>
+              <b>{filteredCards.reviewed}</b>
               <small>Released to client view</small>
             </button>
             <button className="card metric" onClick={() => { setSubTab("schedule"); setStatusFilter("overdue"); }}>
@@ -433,7 +464,7 @@ export default function TestingPanel({
                   <TriangleAlert size={18} />
                 </span>
               </span>
-              <b>{summary.totals.overdue}</b>
+              <b>{filteredCards.overdue}</b>
               <small>Past due window (enabled only)</small>
             </button>
           </div>
@@ -826,6 +857,7 @@ export default function TestingPanel({
                   e.preventDefault();
                   void postJson({
                     op: "Activate plan",
+                    clientRequestId: planRequestIdRef.current || uuid(),
                     pilotStart,
                     coreMappingConfirmed: coreConfirmed,
                     optionalTests: optTests,
@@ -1047,6 +1079,34 @@ export default function TestingPanel({
                       </div>
                     )}
 
+                    {p.history && p.history.length > 0 && (
+                      <div className="stack" style={{ marginTop: "0.75rem", maxHeight: "220px", overflowY: "auto" }}>
+                        <strong>Revision & Review History</strong>
+                        {p.history.map((h) => {
+                          const tone =
+                            h.action === "Reviewed"
+                              ? "teal"
+                              : h.action === "Returned"
+                                ? "red"
+                                : h.action === "Submitted" || h.action === "Resubmitted"
+                                  ? "orange"
+                                  : "muted";
+                          return (
+                            <div key={h.id} className="card content" style={{ padding: "0.6rem 0.75rem" }}>
+                              <div className="row">
+                                <span className={"pill " + tone}>
+                                  Rev {h.revision} · {h.action}
+                                </span>
+                                <small>{stamp(h.actorAt)}</small>
+                              </div>
+                              <small>By {nameOf(h.actorId)}</small>
+                              {!readonly && h.notes && <small style={{ display: "block", marginTop: "0.25rem" }}>Reason / Note: {h.notes}</small>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     <div className="actions">
                       {!readonly && (p.status === "Draft" || p.status === "Returned") && (
                         <button className="primary" onClick={() => openEnterModal(activeSample, p)}>
@@ -1221,6 +1281,11 @@ export default function TestingPanel({
                           />
                         </label>
                       </div>
+                      {readingErrors[r.parameterId] && (
+                        <small role="alert" style={{ color: "#b91c1c", display: "block", marginTop: "0.25rem" }}>
+                          {readingErrors[r.parameterId]}
+                        </small>
+                      )}
                     </div>
                   );
                 })}

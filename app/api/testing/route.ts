@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { identify, type Identity } from "../../../lib/access";
 import { notifySubscribers } from "../../../lib/realtime";
+import { ALLOWED_UPLOAD_MIME_TYPES, maxUploadBytes, maxUploadLabel } from "../../../lib/upload-config";
 import { readProject } from "../../../db";
 import {
   activateTestingPlan,
@@ -124,9 +125,10 @@ async function handle(req: Request) {
       }
       const upload = fd.get("file");
       if (upload && typeof upload !== "string" && upload.size > 0) {
+        const limit = maxUploadBytes();
         requireThat(
-          upload.size <= 4 * 1024 * 1024 && ["image/jpeg", "image/png", "application/pdf"].includes(upload.type),
-          "Attach a PDF, JPG or PNG up to 4 MB.",
+          upload.size <= limit && (ALLOWED_UPLOAD_MIME_TYPES as readonly string[]).includes(upload.type),
+          `Attach a PDF, JPG or PNG up to ${maxUploadLabel()}.`,
         );
         attachment = {
           key: `${name}/test-${randomUUID()}`,
@@ -148,6 +150,7 @@ async function handle(req: Request) {
       case "Activate plan": {
         requireThat(isAdmin, "Only the project manager can activate the testing plan.");
         result = await activateTestingPlan(name, person.id, {
+          clientRequestId: body.clientRequestId ? String(body.clientRequestId) : undefined,
           pilotStart: String(body.pilotStart || ""),
           coreMappingConfirmed: Boolean(body.coreMappingConfirmed),
           optionalTests: (body.optionalTests as Record<string, boolean>) || {},
